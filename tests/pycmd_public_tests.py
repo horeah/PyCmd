@@ -1,6 +1,7 @@
 import sys
 from unittest import TestCase, TestSuite, defaultTestLoader
-from pycmd.pycmd_public import abbrev_path
+from pycmd.pycmd_public import abbrev_path, behavior
+from pycmd.pycmd_public import CodexCliChat, CopilotCliChat, ClaudeCliChat
 from os.path import join, expanduser
 import getpass
 
@@ -31,7 +32,28 @@ class TestAbbrevPath(TestCase):
             assert abbrev_path('/usr/lib/something') == '/u/lib/something'
             assert(abbrev_path('/usr/lib64/something')) == '/u/l64/something'
 
+class TestChatCliWrappers(TestCase):
+    def _testCliChat(self, *, clazz):
+        with self.assertRaises(RuntimeError):
+            broken_chat = clazz(model='inexistent-model')
+            broken_chat.system_prompt = behavior.chat.system_prompt
+            broken_chat.chat('list all files')
+
+        chat = clazz()
+        chat.system_prompt = behavior.chat.system_prompt
+        assert(chat.chat('run all tests with python unittest') == 'python -m unittest discover')
+
+    def testCodexCliChat(self):
+        self._testCliChat(clazz=CodexCliChat)
+
+    def testCopilotCliChat(self):
+        self._testCliChat(clazz=CopilotCliChat)
+
+    def testClaudeCliChat(self):
+        self._testCliChat(clazz=ClaudeCliChat)
+
 def suite():
     suite = TestSuite()
     suite.addTest(defaultTestLoader.loadTestsFromTestCase(TestAbbrevPath))
+    suite.addTest(defaultTestLoader.loadTestsFromTestCase(TestChatCliWrappers))
     return suite

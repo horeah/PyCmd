@@ -174,18 +174,34 @@ behavior.completion_mode = 'zsh'
 
 # Specify a "chat" template object to be used for the chat mode
 # 
-# You can directly use chatlas (bundled with PyCmd) or create your own 
-# chatlas.Chat-like object. More precisely, PyCmd expects an object that
-# has:
-#  1. a `chat(prompt, echo) method
-#  2. a `system_prompt` attribute/property.
+# You can either:
+#  1. Directly use chatlas (bundled with PyCmd) and create a chatlas.Chat 
+#     instance based on your provider; this works nicely if you have an API
+#     key, or you run a local model
 #
-# Example: 
-#   import chatlas
-#   behavior.chat.template = chatlas.ChatAuto(provider='openai', api_key='YOUR_API_KEY_HERE') 
+#           import chatlas
+#           behavior.chat.template = chatlas.ChatAuto(provider='openai', api_key='YOUR_API_KEY_HERE') 
+#
+#  2. Use the CLI wrappers (available in pycmd_public) to communicate with your
+#     provider using a CLI interface (currently supported: claude, copilot, codex); 
+#     this is suitable when you don't have an API key, but you have your provider's
+#     CLI installed, configured (including login!) and present in ${PATH}.
+#
+#           from pycmd.pycmd_public import CopilotCliChat  # optional, imported automatically!
+#           behavior.chat.template = CopilotCliChat(model='gpt-6-luna', args=('--available-tools='))
+#
+#  3. Create your own custom chatlas-like object. More precisely, PyCmd expects an 
+#     object that has:
+#         * a `chat(prompt, echo)` method
+#         * a `system_prompt` attribute/property (automatically set by PyCmd, customizable 
+#           via `behavior.chat.system_prompt` below).
 # 
-# If not specified, behavior.chat.template defaults to None and chat mode
-# is disabled.
+#           class MyChat:
+#                 def chat(self, prompt, echo=False):
+#                       return f'My system prompt is {self.system_prompt}, and your prompt is {prompt}'
+#           behavior.chat.template = MyChat()
+#
+#  4. Leave unspecified (or set to None), in which case chat mode is disabled.
 behavior.chat.template = None
 
 

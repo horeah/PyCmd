@@ -479,7 +479,7 @@ def main():
                             cursor_backward(len(state.line))
                             sys.stdout.write(' ' * len(state.line))
                             cursor_backward(len(state.line))
-                            sys.stdout.write(f'{color.Fore.RED + color.Fore.SET_BRIGHT}ERROR{color.Fore.DEFAULT}: {str(e)}\n')
+                            sys.stdout.write(f'{color.Fore.RED + color.Fore.SET_BRIGHT}ERROR{color.Fore.DEFAULT} {e}\n')
                             # Prevent the above error message from being erased by next repaint
                             sys.stdout.write(' ' * len(remove_escape_sequences(state.prompt) + state.line + state.suggestion))
                             response = ''
