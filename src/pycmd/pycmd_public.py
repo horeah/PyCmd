@@ -5,6 +5,7 @@ These are meant to be used in init.py files; users can rely on them being kept
 unchanged (interface-wise) throughout later versions.
 """
 import os, sys, subprocess
+import json
 from pycmd import common, console
 
 def abbrev_path(path = None):
@@ -255,6 +256,83 @@ def universal_prompt():
         return user_host + appearance.svn_prompt()
     else:
         return user_host + appearance.simple_prompt()
+
+
+def _exception_with_stderr(func):
+    """Turn ProcessCallException failures into RuntimeError messages with stderr."""
+    import functools
+
+    @functools.wraps(func)
+    def wrapped(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except subprocess.CalledProcessError as exception:
+            raise RuntimeError(f'Calling `{exception.cmd[0]}` failed:\n{exception.stdout}\n{exception.stderr}') from exception
+
+    return wrapped
+
+
+class CodexCliChat():
+    """Use the codex CLI to translate user prompts into shell commands."""
+    def __init__(self, *, model=None, args=()):
+        self.model = model
+        self.args = args
+
+    @_exception_with_stderr
+    def chat(self, prompt, echo=None):
+        system_prompt_oneline = self.system_prompt.replace('\n', ' ')  # The prompt set by PyCmd might be multiline
+        result = subprocess.run([
+            'codex',
+            *([f'--model={self.model}'] if self.model else []),
+            'exec',
+            '--ephemeral',
+            '--json',
+            '--skip-git-repo-check',
+            *self.args,
+            f'"{system_prompt_oneline}. {prompt}"'
+        ], capture_output=True, text=True, encoding='utf-8', check=True)
+        for line in result.stdout.splitlines():
+            match json.loads(line):
+                case {"type": "item.completed", "item": {"type": "agent_message", "text": text}}:
+                    return text.strip()
+        raise RuntimeError(f"Unable to extract response from codex output:\n{result.stdout}")
+
+class CopilotCliChat:
+    def __init__(self, *, model=None, args=()):
+        self.model = model
+        self.args = args
+
+    @_exception_with_stderr
+    def chat(self, prompt, echo=None):
+        system_prompt_oneline = self.system_prompt.replace('\n', ' ')  # The prompt set by PyCmd might be multiline
+        result = subprocess.run([
+            'copilot',
+            '--silent',
+            '--sync-session=off',
+            *([f'--model={self.model}'] if self.model else []),
+            *self.args,
+            f'--prompt="{system_prompt_oneline}. {prompt}"'
+        ], capture_output=True, text=True, encoding='utf-8', check=True)
+        return result.stdout.strip()
+
+class ClaudeCliChat:
+    def __init__(self, *, model=None, args=()):
+        self.model = model
+        self.args = args
+
+    @_exception_with_stderr
+    def chat(self, prompt, echo='none'):
+        system_prompt_oneline = self.system_prompt.replace('\n', ' ')  # The prompt set by PyCmd might be multiline
+        result = subprocess.run([
+            'claude',
+            *([f'--model={self.model}'] if self.model else []),
+            '--print',
+            '--no-session-persistence',
+            *self.args,
+            f'--system-prompt="{system_prompt_oneline}"',
+            f'"{prompt}"'
+        ], capture_output=True, text=True, encoding='utf-8', check=True)
+        return result.stdout.strip()
 
 
 class color(object):
