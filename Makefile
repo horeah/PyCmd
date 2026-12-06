@@ -8,6 +8,7 @@
 #	* cx_freeze python package
 #   * 'setuptools_scm' python package for auto versioning
 #   * 'build' python package for building a .whl
+#   * 'pdoc' python package for building the API reference
 # 	* pywin32 and pefile python packages (for Windows)
 #
 # Author: Horea Haitonic
@@ -48,9 +49,9 @@ all:
 	$(MAKE) dist_linux64_chat
 endif
 
+.PHONY: doc
 doc: src/pycmd/pycmd_public.py
-	$(PYTHON) -c "import sys; sys.path.append('src');from pycmd import pycmd_public; import pydoc; pydoc.writedoc(pycmd_public)"
-	$(MV) pycmd.pycmd_public.html src/pycmd/pycmd_public.html
+	$(PYTHON) -c "from pathlib import Path; import sys; import pdoc; sys.path.insert(0, 'src'); Path('src/pycmd/pycmd_public.html').write_text(pdoc.pdoc('pycmd.pycmd_public'), encoding='utf-8')"
 
 dist:
 	$(MKDIR) -p dist

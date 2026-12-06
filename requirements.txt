@@ -3,3 +3,4 @@ pywin32
 pefile
 chatlas
 google
+pdoc>=16.0.0
