@@ -1,12 +1,153 @@
 """
 Public constants, objects and utilities exported by PyCmd.
 
-These are meant to be used in init.py files; users can rely on them being kept
-unchanged (interface-wise) throughout later versions.
+These are meant to be used in `init.py` files; users can rely on them being kept
+unchanged (interface-wise) throughout later versions. An `example-init.py` is 
+shipped with PyCmd, with examples and explanations of how to configure PyCmd's 
+behavior and appearance.
 """
+from collections.abc import Callable
 import os, sys, subprocess
 import json
 from pycmd import common, console
+
+
+appearance = None
+"""Top-level object for appearance settings (see class `Appearance`)"""
+behavior = None
+"""Top-level object for behavior settings (see class `Behavior`)"""
+
+class Settings(object):
+    """
+    Generic settings class
+    """
+    def _sanitize(self):
+        """Make sure the settings have sane values"""
+        pass
+
+
+class Appearance(Settings):
+    """Appearance settings"""
+
+    class ColorSettings(Settings):
+        """Color-related settings"""
+        def __init__(self):
+            self.text: str = ''
+            """Color of the typed text"""
+
+            self.prompt: str = (color.Fore.TOGGLE_BRIGHT if sys.platform == 'win32'
+                                else color.Fore.BLUE + color.Fore.SET_BRIGHT)
+            """
+            Color of the prompt; this gets combined with color specifications returned 
+            by the prompt function (see `Appearance.prompt`)
+            """
+
+            self.selection: str = (color.Fore.TOGGLE_RED +
+                                   color.Fore.TOGGLE_GREEN +
+                                   color.Fore.TOGGLE_BLUE +
+                              color.Back.TOGGLE_RED +
+                              color.Back.TOGGLE_GREEN +
+                              color.Back.TOGGLE_BLUE)
+            """Color of the selection"""
+
+            self.search_filter: str = (color.Back.TOGGLE_RED +
+                                  color.Back.TOGGLE_BLUE +
+                                  color.Fore.TOGGLE_BRIGHT)
+            """Color of the matched substring(s) when searching the command history"""
+
+            self.completion_match: str = color.Fore.TOGGLE_RED
+            """Color of the matched substring(s) in the completion list"""
+
+            self.dir_history_selection: str = (color.Fore.TOGGLE_BRIGHT +
+                                          color.Back.TOGGLE_BRIGHT)
+            """Color of the selected entry in the directory history"""
+
+            self.suggestion: str = color.back_to_fore(color.Back.DEFAULT) + color.Fore.TOGGLE_BRIGHT
+            """Color of the auto-suggested text"""
+
+    def __init__(self):
+        self.prompt: Callable[[], str] = universal_prompt
+        """
+        Prompt function, called every time the prompt is displayed.
+        The function should return a string, with color sequences if needed. You can use 
+        the predefined prompt functions (`simple_prompt`, `git_prompt`, `svn_prompt`, 
+        `universal_prompt`) or define your own.
+        """
+
+        self.simple_prompt: Callable[[], str] = simple_prompt
+        """Called by the universal prompt function when the current directory is not a git or svn repository"""
+
+        self.git_prompt: Callable[[], str] = git_prompt
+        """Called by the universal prompt function when the current directory is a git repository"""
+
+        self.svn_prompt: Callable[[], str] = svn_prompt
+        """Called by the universal prompt function when the current directory is an svn repository"""
+
+        self.colors: Appearance.ColorSettings = self.ColorSettings()
+        """Color settings; used for text, prompt, selection, search filter, etc."""
+
+    def _sanitize(self):
+        if not callable(self.prompt):
+            print('Prompt function doesn\'t look like a callable; reverting to PyCmd\'s default prompt')
+            self.prompt = simple_prompt
+
+
+class Behavior(Settings):
+    """Behavior settings"""
+
+    class Chat(Settings):
+        """Chat-related settings"""
+        def __init__(self):
+            self.template = None
+            """
+            Chat template object, modeled after `chatlas.Chat`; should define:
+              1. a `chat(prompt, echo=None)` method (the `echo` parameter is for compatibility with 
+                 Chatlas, PyCmd always passes `'none'`) 
+              2. a `system_prompt` attribute/property.
+
+            Check the Chatlas documentation, or alternatively use the CLI wrappers 
+            (`CodexCliChat`, `CopilotCliChat`, `ClaudeCliChat`).
+            """
+
+            self.system_prompt = 'Translate the user request to a shell command.\n'
+            """System prompt to be used by the chat mode"""
+
+            if sys.platform == 'linux':
+                self.system_prompt += 'The command is meant to be executed in a bash shell on Linux.\n'
+            else:
+                self.system_prompt += 'The command is meant to be executed in a Windows command prompt.\n'
+            self.system_prompt += 'You are just supposed to produce the command; don\'t attempt to execute it!\n'
+            self.system_prompt += 'Produce just the command, with all formatting and markdown stripped.\n'
+
+    def __init__(self):
+        self.quiet_mode: bool = False
+        """
+        Skip splash messages (welcome and bye).
+        Can be overriden with the `-Q` command line argument
+        """
+
+        self.delayed_expansion: bool = True
+        """
+        Enable delayed expansion of environment variables (this is
+        required for proper handling of ERRORLEVEL and should only
+        be disabled for compatibility reasons.
+
+        Can be overridden with the `-V:OFF` command line argument.
+        """
+
+        self.completion_mode: str = 'zsh'
+        """Select the completion mode; currently supported: `'bash'` and `'zsh'`"""
+
+        self.chat: Behavior.Chat = self.Chat()
+        """
+        Chat-related settings
+        """
+
+    def _sanitize(self):
+        if not self.completion_mode in ['bash', 'zsh']:
+            print('Invalid setting "' + self.completion_mode + '" for "completion_mode" -- using default "zsh"')
+            self.completion_mode = 'zsh'
+
 
 def abbrev_path(path = None):
     """
@@ -273,22 +414,22 @@ def _exception_with_stderr(func):
 
 
 class CodexCliChat():
-    """Use the codex CLI to translate user prompts into shell commands."""
+    """Use the codex CLI to translate user prompts into shell commands"""
     def __init__(self, *, model=None, args=()):
-        self.model = model
-        self.args = args
+        self._model = model
+        self._args = args
 
     @_exception_with_stderr
     def chat(self, prompt, echo=None):
         system_prompt_oneline = self.system_prompt.replace('\n', ' ')  # The prompt set by PyCmd might be multiline
         result = subprocess.run([
             'codex',
-            *([f'--model={self.model}'] if self.model else []),
+            *([f'--model={self._model}'] if self._model else []),
             'exec',
             '--ephemeral',
             '--json',
             '--skip-git-repo-check',
-            *self.args,
+            *self._args,
             f'"{system_prompt_oneline}. {prompt}"'
         ], capture_output=True, text=True, encoding='utf-8', check=True)
         for line in result.stdout.splitlines():
@@ -298,9 +439,10 @@ class CodexCliChat():
         raise RuntimeError(f"Unable to extract response from codex output:\n{result.stdout}")
 
 class CopilotCliChat:
+    """Use the copilot CLI to translate user prompts into shell commands"""
     def __init__(self, *, model=None, args=()):
-        self.model = model
-        self.args = args
+        self._model = model
+        self._args = args
 
     @_exception_with_stderr
     def chat(self, prompt, echo=None):
@@ -309,26 +451,27 @@ class CopilotCliChat:
             'copilot',
             '--silent',
             '--sync-session=off',
-            *([f'--model={self.model}'] if self.model else []),
-            *self.args,
+            *([f'--model={self._model}'] if self._model else []),
+            *self._args,
             f'--prompt="{system_prompt_oneline}. {prompt}"'
         ], capture_output=True, text=True, encoding='utf-8', check=True)
         return result.stdout.strip()
 
 class ClaudeCliChat:
+    """Use the claude CLI to translate user prompts into shell commands"""
     def __init__(self, *, model=None, args=()):
-        self.model = model
-        self.args = args
+        self._model = model
+        self._args = args
 
     @_exception_with_stderr
     def chat(self, prompt, echo='none'):
         system_prompt_oneline = self.system_prompt.replace('\n', ' ')  # The prompt set by PyCmd might be multiline
         result = subprocess.run([
             'claude',
-            *([f'--model={self.model}'] if self.model else []),
+            *([f'--model={self._model}'] if self._model else []),
             '--print',
             '--no-session-persistence',
-            *self.args,
+            *self._args,
             f'--system-prompt="{system_prompt_oneline}"',
             f'"{prompt}"'
         ], capture_output=True, text=True, encoding='utf-8', check=True)
@@ -426,106 +569,16 @@ class color(object):
 
     @staticmethod
     def back_to_fore(other):
+        """
+        Convert a background color sequence the same color for foreground.
+        """
         return other.replace(chr(27) + 'B', chr(27) + 'F')
-
-
-class _Settings(object):
-    """
-    Generic settings class; extend this to create a "group" of options
-    (accessible as instance members in the settings.py files)
-    """
-    def sanitize(self):
-        """Make sure the settings have sane values"""
-        pass
-
-
-class _Appearance(_Settings):
-    """Appearance settings"""
-
-    class _ColorSettings(_Settings):
-        """Color-related settings"""
-        def __init__(self):
-            self.text = ''
-            self.prompt = (color.Fore.TOGGLE_BRIGHT if sys.platform == 'win32'
-                           else color.Fore.BLUE + color.Fore.SET_BRIGHT)
-            self.selection = (color.Fore.TOGGLE_RED +
-                              color.Fore.TOGGLE_GREEN +
-                              color.Fore.TOGGLE_BLUE +
-                              color.Back.TOGGLE_RED +
-                              color.Back.TOGGLE_GREEN +
-                              color.Back.TOGGLE_BLUE)
-            self.search_filter = (color.Back.TOGGLE_RED +
-                                  color.Back.TOGGLE_BLUE +
-                                  color.Fore.TOGGLE_BRIGHT)
-            self.completion_match = color.Fore.TOGGLE_RED
-            self.dir_history_selection = (color.Fore.TOGGLE_BRIGHT +
-                                          color.Back.TOGGLE_BRIGHT)
-            self.suggestion = color.back_to_fore(color.Back.DEFAULT) + color.Fore.TOGGLE_BRIGHT
-
-    def __init__(self):
-        # Prompt function (should return a string)
-        self.prompt = universal_prompt
-
-        # Some predefined prompts
-        self.simple_prompt = simple_prompt
-        self.git_prompt = git_prompt
-        self.svn_prompt = svn_prompt
-
-        # Color configuration
-        self.colors = self._ColorSettings()
-
-    def sanitize(self):
-        if not callable(self.prompt):
-            print('Prompt function doesn\'t look like a callable; reverting to PyCmd\'s default prompt')
-            self.prompt = simple_prompt
-
-
-class Behavior(_Settings):
-    """Behavior settings"""
-
-    class Chat(_Settings):
-        """Chat-related settings"""
-        def __init__(self):
-            # Chat template object (should have a `chat(prompt)` method and a `system_prompt` 
-            # attribute/property)
-            self.template = None
-
-            # System prompt to be used in chat mode
-            self.system_prompt = 'Translate the user request to a shell command.\n'
-            if sys.platform == 'linux':
-                self.system_prompt += 'The command is meant to be executed in a bash shell on Linux.\n'
-            else:
-                self.system_prompt += 'The command is meant to be executed in a Windows command prompt.\n'
-            self.system_prompt += 'You are just supposed to produce the command; don\'t attempt to execute it!\n'
-            self.system_prompt += 'Produce just the command, with all formatting and markdown stripped.\n'
-
-    def __init__(self):
-        # Skip splash message (welcome and bye).
-        # This can be also overriden with the '-Q' command line argument'
-        self.quiet_mode = False
-
-        # Enable delayed expansion of environment variables (this is
-        # required for proper handling of ERRORLEVEL and should only
-        # be disabled for compatibility reasons
-        # Can be overridden with the '-V:OFF' command line argument
-        self.delayed_expansion = True
-
-        # Select the completion mode; currently supported: 'bash' and 'zsh'
-        self.completion_mode = 'zsh'
-
-        # Chat-related settings
-        self.chat = self.Chat()
-
-    def sanitize(self):
-        if not self.completion_mode in ['bash', 'zsh']:
-            print('Invalid setting "' + self.completion_mode + '" for "completion_mode" -- using default "zsh"')
-            self.completion_mode = 'zsh'
 
 
 # Initialize global configuration instances with default values
 #
-# These objects are directly manipulated by the settings.py files, executed via
+# These objects are directly manipulated by the init.py files, executed via
 # apply_settings(). Then, they are directly used by PyCmd.py to get the current
 # configuration settings
-appearance = _Appearance()
+appearance = Appearance()
 behavior = Behavior()

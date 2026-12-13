@@ -449,5 +449,5 @@ def apply_settings(settings_file):
 
 def sanitize_settings():
     """Sanitize all the configuration instances"""
-    pycmd_public.appearance.sanitize()
-    pycmd_public.behavior.sanitize()
+    pycmd_public.appearance._sanitize()
+    pycmd_public.behavior._sanitize()
